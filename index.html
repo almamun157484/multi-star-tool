@@ -503,7 +503,7 @@ async function drawShot(D,t){
   if(D.lang)row('dot',D.lang);
   // footer note
   c.font='11px '+FONT;c.fillStyle=t.mut;c.textAlign='right';
-  c.fillText('Generated preview • '+new Date().toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}),W-P,H-22);c.textAlign='left';
+  c.fillText('• '+new Date().toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}),W-P,H-22);c.textAlign='left';
   return cv;
 }
 async function drawProfile(D,t){
