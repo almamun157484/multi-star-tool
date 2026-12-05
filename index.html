@@ -81,6 +81,7 @@ footer{text-align:center;margin:24px 0 8px;color:var(--mut)}footer a{color:var(-
 <small>ওপরের টোকেন বক্সের টোকেনগুলো ব্যবহার হবে। টোকেনে <code>user:follow</code> পারমিশন লাগবে (Classic token-এ <code>user:follow</code> স্কোপ টিক দিন; Fine-grained token-এ Followers → Read and write)।</small>
 <div id="flout" style="margin-top:10px"></div>
 </div>
+<div id="shotbox" class="card" hidden></div>
 <div id="prog"></div>
 <div id="out" class="card" hidden></div>
 <div id="lst" hidden></div>
@@ -151,7 +152,7 @@ function row(r,i){
   if(r.st==='bad'&&!r.u)return `<div class="res"><span class="badge bad">❌ ব্যর্থ</span><small>${esc(r.msg)}</small></div>`;
   const u=r.u;
   return `<div class="res"><div class="who"><img src="${esc(u.avatar_url)}" alt=""><b>@${esc(u.login)}</b><span class="badge ${r.was?'warn':r.st==='ok'?'ok':'bad'}">${r.was?'⭐':r.st==='ok'?'✅':'❌'} ${esc(r.msg)}</span>${r.at&&!r.un?`<span class="dt">🕒 স্টার দেওয়া হয়েছিল: <b>${esc(ago(r.at))}</b></span>`:''}</div>
-<div class="acts">${(r.st==='ok'&&!r.un)?`<button type="button" class="sec mini" data-a="u" data-i="${i}">☆ আনস্টার করুন</button>`:`<button type="button" class="mini" data-a="s" data-i="${i}">⭐ স্টার দিন</button>`}</div>
+<div class="acts">${(r.st==='ok'&&!r.un)?`<button type="button" class="sec mini" data-a="u" data-i="${i}">☆ আনস্টার করুন</button><button type="button" class="mini" data-a="shot" data-i="${i}">🖼️ স্ক্রিনশট</button>`:`<button type="button" class="mini" data-a="s" data-i="${i}">⭐ স্টার দিন</button>`}</div>
 <div class="lnk-wrap" style="flex-basis:100%"><a class="lnk" href="${esc(u.html_url)}" target="_blank" rel="noopener">${esc(u.html_url)}</a>${cpBtn(u.html_url)}</div></div>`;
 }
 function run(results,total){
@@ -318,6 +319,124 @@ async function doFollow(action){
 $('fl').onclick=()=>doFollow('follow');
 $('ufl').onclick=()=>doFollow('unfollow');
 $('cfl').onclick=()=>doFollow('check');
+/* ---- GitHub-স্টাইল স্ক্রিনশট ---- */
+let SHOT={i:null,theme:'dark',data:null,canvas:null};
+const TH={
+  dark:{bg:'#0d1117',hd:'#010409',bd:'#30363d',tx:'#e6edf3',mut:'#8b949e',ln:'#4493f8',btn:'#21262d',pill:'#1f3452',pillTx:'#58a6ff',star:'#e3b341'},
+  light:{bg:'#ffffff',hd:'#f6f8fa',bd:'#d0d7de',tx:'#1f2328',mut:'#59636e',ln:'#0969da',btn:'#f6f8fa',pill:'#ddf4ff',pillTx:'#0969da',star:'#bf8700'}
+};
+const LC={JavaScript:'#f1e05a',Python:'#3572A5',HTML:'#e34c26',TypeScript:'#3178c6',Java:'#b07219',Shell:'#89e051',CSS:'#563d7c',PHP:'#4F5D95',Go:'#00ADD8','C++':'#f34b7d',C:'#555555',Kotlin:'#A97BFF',Dart:'#00B4AB',Ruby:'#701516',Rust:'#dea584'};
+const fmtN=n=>n>=1000?(n/1000).toFixed(n>=10000?0:1).replace('.0','')+'k':String(n);
+const FONT='-apple-system,"Segoe UI","Hind Siliguri",Helvetica,Arial,sans-serif';
+function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
+function loadImg(src){return new Promise(res=>{if(!src)return res(null);const im=new Image();im.crossOrigin='anonymous';im.onload=()=>res(im);im.onerror=()=>res(null);im.src=src})}
+function drawAv(c,im,x,y,r,t,ch){
+  c.save();c.beginPath();c.arc(x,y,r,0,7);c.clip();
+  if(im)c.drawImage(im,x-r,y-r,r*2,r*2);else{c.fillStyle=t.bd;c.fillRect(x-r,y-r,r*2,r*2);c.fillStyle=t.tx;c.font='bold '+r+'px '+FONT;c.textAlign='center';c.textBaseline='middle';c.fillText((ch||'?')[0].toUpperCase(),x,y+1)}
+  c.restore();c.beginPath();c.arc(x,y,r,0,7);c.strokeStyle=t.bd;c.lineWidth=1;c.stroke();c.textAlign='left';
+}
+function starPath(c,cx,cy,R,fill,stroke,lw){
+  c.beginPath();for(let k=0;k<10;k++){const a=-Math.PI/2+k*Math.PI/5,rad=k%2?R*0.45:R;c.lineTo(cx+Math.cos(a)*rad,cy+Math.sin(a)*rad)}c.closePath();
+  if(fill){c.fillStyle=fill;c.fill()}else{c.strokeStyle=stroke;c.lineWidth=lw||1.5;c.stroke()}
+}
+function wrap(c,text,maxW){
+  const words=String(text||'').split(' '),lines=[];let cur='';
+  for(const w of words){const t=cur?cur+' '+w:w;if(c.measureText(t).width>maxW&&cur){lines.push(cur);cur=w}else cur=t}
+  if(cur)lines.push(cur);return lines.slice(0,3);
+}
+async function drawShot(D,t){
+  const W=1200,S=2,P=40;
+  const m=document.createElement('canvas').getContext('2d');
+  m.font='18px '+FONT;
+  const lines=D.desc?wrap(m,D.desc,W-P*2):[];
+  const topics=(D.topics||[]).slice(0,8);
+  const H=64+96+(lines.length?lines.length*28+16:0)+(topics.length?52:0)+70+44;
+  const cv=document.createElement('canvas');cv.width=W*S;cv.height=H*S;
+  const c=cv.getContext('2d');c.scale(S,S);c.textBaseline='middle';
+  const [ua,oa]=await Promise.all([loadImg(D.userAvatar),loadImg(D.ownerAvatar)]);
+  c.fillStyle=t.bg;c.fillRect(0,0,W,H);
+  // top bar
+  c.fillStyle=t.hd;c.fillRect(0,0,W,64);c.fillStyle=t.bd;c.fillRect(0,64,W,1);
+  c.fillStyle=t.tx;for(let k=0;k<3;k++){rr(c,P-16+0,24+k*8,18,2,1);c.fill()}
+  c.font='bold 20px '+FONT;c.fillText('GitHub',P+16,33);
+  rr(c,W-440,16,300,32,6);c.strokeStyle=t.bd;c.lineWidth=1;c.stroke();
+  c.fillStyle=t.mut;c.font='14px '+FONT;c.fillText('Type / to search',W-424,33);
+  drawAv(c,ua,W-P-4,32,16,t,D.userLogin);
+  // repo header
+  const hy=64+48;
+  drawAv(c,oa,P+10,hy,10,t,D.owner);
+  c.font='20px '+FONT;c.fillStyle=t.ln;c.fillText(D.owner,P+28,hy);
+  let x=P+28+c.measureText(D.owner).width;
+  c.fillStyle=t.mut;c.fillText(' / ',x,hy);x+=c.measureText(' / ').width;
+  c.font='bold 20px '+FONT;c.fillStyle=t.ln;c.fillText(D.repo,x,hy);x+=c.measureText(D.repo).width+12;
+  c.font='12px '+FONT;const pw=c.measureText('Public').width+20;
+  rr(c,x,hy-11,pw,22,11);c.strokeStyle=t.bd;c.stroke();c.fillStyle=t.mut;c.fillText('Public',x+10,hy+1);
+  // buttons (right aligned)
+  const btns=[{l:'Watch',n:D.watch},{l:'Fork',n:D.forks},{l:D.starred?'Starred':'Star',n:D.stars,st:1}];
+  c.font='600 14px '+FONT;
+  const bw=btns.map(b=>{const lw=c.measureText(b.l).width+(b.st?26:0);const nw=c.measureText(fmtN(b.n)).width;return{lw,nw,w:lw+nw+44}});
+  let bx=W-P-bw.reduce((a,b)=>a+b.w+8,-8);
+  btns.forEach((b,k)=>{
+    const w=bw[k].w,h=32,by=hy-16;
+    rr(c,bx,by,w,h,6);c.fillStyle=t.btn;c.fill();c.strokeStyle=t.bd;c.lineWidth=1;c.stroke();
+    let tx=bx+12;
+    if(b.st){if(D.starred)starPath(c,tx+8,hy+0.5,8,t.star);else starPath(c,tx+8,hy+0.5,8,null,t.mut);tx+=24}
+    c.fillStyle=t.tx;c.fillText(b.l,tx,hy+1);
+    const sx=bx+12+bw[k].lw+8;c.fillStyle=t.bd;c.fillRect(sx,by+6,1,h-12);
+    c.fillStyle=t.tx;c.fillText(fmtN(b.n),sx+8,hy+1);
+    bx+=w+8;
+  });
+  let y=64+96;c.fillStyle=t.bd;c.fillRect(0,y-16,W,1);
+  // description
+  c.font='18px '+FONT;c.fillStyle=t.tx;
+  lines.forEach((l,k)=>c.fillText(l,P,y+14+k*28));
+  y+=lines.length?lines.length*28+16:0;
+  // topics
+  if(topics.length){
+    let tx=P;c.font='13px '+FONT;
+    topics.forEach(tp=>{const w=c.measureText(tp).width+22;if(tx+w>W-P)return;rr(c,tx,y+8,w,26,13);c.fillStyle=t.pill;c.fill();c.fillStyle=t.pillTx;c.fillText(tp,tx+11,y+22);tx+=w+8});
+    y+=52;
+  }
+  // stats row
+  y+=26;c.font='14px '+FONT;let sx=P;
+  const item=(txt,icon)=>{if(icon==='star')starPath(c,sx+8,y,7.5,null,t.mut,1.3);if(icon==='dot'){c.beginPath();c.arc(sx+6,y,6,0,7);c.fillStyle=LC[D.lang]||t.mut;c.fill()}
+    c.fillStyle=t.mut;c.fillText(txt,sx+(icon?20:0),y);sx+=(icon?20:0)+c.measureText(txt).width+26};
+  item(fmtN(D.stars)+' stars','star');item(fmtN(D.forks)+' forks');item(fmtN(D.watch)+' watching');
+  if(D.lang)item(D.lang,'dot');if(D.license)item(D.license);
+  // footer note
+  c.font='12px '+FONT;c.fillStyle=t.mut;c.textAlign='right';
+  c.fillText('Generated from GitHub API data • '+new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}),W-P,H-20);c.textAlign='left';
+  return cv;
+}
+async function makeShot(i){
+  const r=RES[i];if(!r||!r.u)return;
+  SHOT.i=i;$('shotbox').hidden=false;$('shotbox').innerHTML='<small>⏳ স্ক্রিনশট তৈরি হচ্ছে...</small>';
+  try{
+    if(DEMO||!RP){
+      SHOT.data={owner:'example-owner',repo:'example-repo',desc:'An example repository used to preview how the generated screenshot looks on GitHub.',topics:['demo','github','tool'],stars:128,forks:14,watch:6,lang:'JavaScript',license:'MIT',ownerAvatar:r.u.avatar_url,userAvatar:r.u.avatar_url,userLogin:r.u.login,starred:true};
+    }else{
+      const h={Accept:'application/vnd.github+json',Authorization:'Bearer '+r.t};
+      const q=await fetch(`https://api.github.com/repos/${RP.owner}/${RP.repo}`,{headers:h});
+      if(!q.ok)throw new Error('রিপোজিটরির তথ্য আনা যায়নি (কোড '+q.status+')');
+      const j=await q.json();
+      const sc=await fetch(`https://api.github.com/user/starred/${RP.owner}/${RP.repo}`,{headers:h});
+      SHOT.data={owner:j.owner.login,repo:j.name,desc:j.description,topics:j.topics||[],stars:j.stargazers_count,forks:j.forks_count,watch:j.subscribers_count??j.watchers_count,lang:j.language,license:j.license&&j.license.spdx_id&&j.license.spdx_id!=='NOASSERTION'?j.license.spdx_id:'',ownerAvatar:j.owner.avatar_url,userAvatar:r.u.avatar_url,userLogin:r.u.login,starred:sc.status===204};
+    }
+    await showShot();
+  }catch(e){$('shotbox').innerHTML='<span class="badge bad">❌ ব্যর্থ</span> <small>'+esc(e.message||'ত্রুটি')+'</small>'}
+}
+async function showShot(){
+  if(!SHOT.data)return;
+  const cv=await drawShot(SHOT.data,TH[SHOT.theme]);SHOT.canvas=cv;
+  const bx=$('shotbox');
+  bx.innerHTML=`<h3>🖼️ GitHub-স্টাইল স্ক্রিনশট — @${esc(SHOT.data.userLogin)}</h3><div class="row" style="margin:0 0 10px"><button type="button" class="mini ${SHOT.theme==='dark'?'':'sec'}" data-a="th" data-v="dark">🌙 ডার্ক</button><button type="button" class="mini ${SHOT.theme==='light'?'':'sec'}" data-a="th" data-v="light">☀️ লাইট</button><button type="button" class="mini" data-a="dl">⬇️ PNG ডাউনলোড</button></div><div id="shotimg"></div><small>এটি GitHub API-র আসল তথ্য (স্টার/ফর্ক সংখ্যা, বিবরণ ইত্যাদি) থেকে আঁকা ছবি; GitHub-এর অফিশিয়াল স্ক্রিনশট নয়।</small>`;
+  cv.style.cssText='width:100%;height:auto;border-radius:10px;border:1px solid var(--bd);margin-bottom:8px';
+  $('shotimg').appendChild(cv);
+}
+function dlShot(){
+  if(!SHOT.canvas)return;
+  SHOT.canvas.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`${SHOT.data.userLogin}-${SHOT.data.repo}-star.png`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)},'image/png');
+}
 $('fk').onclick=doFork;
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');if(!b)return;
@@ -325,6 +444,9 @@ document.addEventListener('click',e=>{
   if(a==='copy')copy(b.dataset.v,b);
   else if(a==='s'||a==='u')single(+b.dataset.i,a==='s'?'star':'unstar');
   else if(a==='lu')unstarList(+b.dataset.i,+b.dataset.j);
+  else if(a==='shot')makeShot(+b.dataset.i);
+  else if(a==='th'){SHOT.theme=b.dataset.v;showShot()}
+  else if(a==='dl')dlShot();
 });
 $('go').onclick=()=>doAction('star');
 $('un').onclick=()=>doAction('unstar');
