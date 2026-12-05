@@ -73,6 +73,14 @@ footer{text-align:center;margin:24px 0 8px;color:var(--mut)}footer a{color:var(-
 <small>ওপরের টোকেন বক্সের টোকেনগুলো ব্যবহার হবে (প্রতিটি অ্যাকাউন্টের নিচে ফর্ক হবে)। টোকেনে <code>public_repo</code> পারমিশন লাগবে।</small>
 <div id="fout" style="margin-top:10px"></div>
 </div>
+<div class="card" id="followcard">
+<h3>👥 GitHub ফলো করুন</h3>
+<label class="lbl">যাকে ফলো করতে চান (ইউজারনেম বা প্রোফাইল লিংক)</label>
+<input id="fuser" placeholder="https://github.com/username অথবা username">
+<div class="row"><button id="fl" type="button">👥 ফলো করুন</button><button id="ufl" type="button" class="sec">🚫 আনফলো করুন</button><button id="cfl" type="button" class="sec">🔍 ফলো স্ট্যাটাস চেক</button></div>
+<small>ওপরের টোকেন বক্সের টোকেনগুলো ব্যবহার হবে। টোকেনে <code>user:follow</code> পারমিশন লাগবে (Classic token-এ <code>user:follow</code> স্কোপ টিক দিন; Fine-grained token-এ Followers → Read and write)।</small>
+<div id="flout" style="margin-top:10px"></div>
+</div>
 <div id="prog"></div>
 <div id="out" class="card" hidden></div>
 <div id="lst" hidden></div>
@@ -256,6 +264,60 @@ async function doFork(){
   }
   btn.disabled=false;
 }
+/* ---- ফলো ---- */
+function parseUser(v){
+  v=v.trim().replace(/^https?:\/\/(www\.)?github\.com\//i,'').replace(/^@/,'').split(/[\/?#]/)[0];
+  return /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(v)?v:null;
+}
+function flrow(r){
+  if(r.err&&!r.u)return `<div class="res"><span class="badge bad">❌ ব্যর্থ</span><small>${esc(r.err)}</small></div>`;
+  const u=r.u,cls=r.err?'bad':(r.was?'warn':'ok'),ic=r.err?'❌':(r.was?'👥':'✅');
+  return `<div class="res"><div class="who"><img src="${esc(u.avatar_url)}" alt=""><b>@${esc(u.login)}</b><span class="badge ${cls}">${ic} ${esc(r.err||r.msg)}</span></div>
+<div class="lnk-wrap" style="flex-basis:100%"><a class="lnk" href="${esc(u.html_url)}" target="_blank" rel="noopener">${esc(u.html_url)}</a>${cpBtn(u.html_url)}</div></div>`;
+}
+async function followWith(token,target,action){
+  const h={Accept:'application/vnd.github+json',Authorization:'Bearer '+token};
+  const me=await fetch('https://api.github.com/user',{headers:h});
+  if(me.status===401)return{err:'টোকেন অকার্যকর বা মেয়াদ শেষ'};
+  if(!me.ok)return{err:'GitHub ত্রুটি '+me.status};
+  const u=await me.json();
+  if(u.login.toLowerCase()===target.toLowerCase())return{u,err:'নিজেকে ফলো করা যায় না'};
+  const url=`https://api.github.com/user/following/${target}`;
+  const c=await fetch(url,{headers:h});
+  const already=c.status===204;
+  if(c.status!==204&&c.status!==404)return{u,err:'যাচাই ব্যর্থ, কোড '+c.status};
+  if(action==='check')return{u,was:already,msg:already?'ফলো করা আছে':'ফলো করা নেই',err:null};
+  if(action==='follow'){
+    if(already)return{u,was:true,msg:'আগে থেকেই ফলো করা ছিল'};
+    const r=await fetch(url,{method:'PUT',headers:{...h,'Content-Length':'0'}});
+    if(r.status===204)return{u,msg:'ফলো করা হয়েছে'};
+    if(r.status===404)return{u,err:'ইউজার পাওয়া যায়নি'};
+    if(r.status===403||r.status===401)return{u,err:'অনুমতি নেই (user:follow স্কোপ দেখুন)'};
+    return{u,err:'ব্যর্থ, কোড '+r.status};
+  }
+  if(!already)return{u,was:true,msg:'আগে থেকেই ফলো করা নেই'};
+  const r=await fetch(url,{method:'DELETE',headers:h});
+  if(r.status===204)return{u,msg:'আনফলো করা হয়েছে'};
+  if(r.status===403||r.status===401)return{u,err:'অনুমতি নেই (user:follow স্কোপ দেখুন)'};
+  return{u,err:'ব্যর্থ, কোড '+r.status};
+}
+async function doFollow(action){
+  const target=parseUser($('fuser').value);
+  if(!target){alert('সঠিক GitHub ইউজারনেম বা প্রোফাইল লিংক দিন');return}
+  const toks=getToks();
+  if(!toks.length){alert('কমপক্ষে একটি টোকেন দিন');return}
+  const btns=[$('fl'),$('ufl'),$('cfl')];btns.forEach(b=>b.disabled=true);
+  const out=[];const draw=()=>{$('flout').innerHTML=toks.map((_,i)=>out[i]?flrow(out[i]):'<div class="res"><small>⏳ অপেক্ষমাণ...</small></div>').join('')};
+  draw();
+  for(let i=0;i<toks.length;i++){
+    try{out[i]=await followWith(toks[i],target,action)}catch(e){out[i]={err:'নেটওয়ার্ক ত্রুটি'}}
+    draw();
+  }
+  btns.forEach(b=>b.disabled=false);
+}
+$('fl').onclick=()=>doFollow('follow');
+$('ufl').onclick=()=>doFollow('unfollow');
+$('cfl').onclick=()=>doFollow('check');
 $('fk').onclick=doFork;
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');if(!b)return;
